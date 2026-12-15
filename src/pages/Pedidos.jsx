@@ -83,7 +83,7 @@ export default function Pedidos() {
   const [cargandoItems, setCargandoItems] = useState(false)
   const [errorItems, setErrorItems] = useState('')
 
-  // Modal generar guía
+  // Modal generar guía Heka
   const [modalGuia, setModalGuia] = useState({ open: false, pedido: null })
   const [bodegas, setBodegas] = useState([])
   const [transportadoras, setTransportadoras] = useState([])
@@ -93,6 +93,12 @@ export default function Pedidos() {
   const [guiaGenerada, setGuiaGenerada] = useState('')
   const [errorGuia, setErrorGuia] = useState('')
   const [cargandoPdf, setCargandoPdf] = useState(null)
+
+  // Guía manual Coordinadora
+  const [inputGuiaCoord, setInputGuiaCoord] = useState('')
+  const [errorGuiaCoord, setErrorGuiaCoord] = useState('')
+  const [guardandoGuiaCoord, setGuardandoGuiaCoord] = useState(false)
+  const [editandoGuiaCoord, setEditandoGuiaCoord] = useState(false)
 
   useEffect(() => {
     loadPedidos()
@@ -142,6 +148,9 @@ export default function Pedidos() {
   function cerrarDetalle() {
     setDetalle({ open: false, pedido: null })
     setItems([])
+    setInputGuiaCoord('')
+    setErrorGuiaCoord('')
+    setEditandoGuiaCoord(false)
   }
 
   async function abrirModalGuia(pedido) {
@@ -241,6 +250,56 @@ export default function Pedidos() {
     }
   }
 
+  function copiarAlPortapapeles(texto) {
+    navigator.clipboard.writeText(String(texto ?? '')).catch(() => {})
+  }
+
+  function validarNumeroGuia(valor) {
+    const v = valor.trim()
+    if (!v) return 'El número de guía no puede estar vacío.'
+    if (!/^\d+$/.test(v)) return 'Solo se permiten dígitos (sin espacios ni letras).'
+    return ''
+  }
+
+  async function guardarGuiaCoordinadora() {
+    const numeroLimpio = inputGuiaCoord.trim()
+    const err = validarNumeroGuia(numeroLimpio)
+    if (err) { setErrorGuiaCoord(err); return }
+
+    const confirmado = window.confirm(
+      `¿Guardar el número de guía "${numeroLimpio}"?\n\nEsto marcará el pedido como enviado.`
+    )
+    if (!confirmado) return
+
+    setGuardandoGuiaCoord(true)
+    setErrorGuiaCoord('')
+    try {
+      const { error: updateError } = await supabase
+        .from('pedidos')
+        .update({ numero_guia: numeroLimpio, estado_pedido: 'enviado' })
+        .eq('id', detalle.pedido.id)
+      if (updateError) throw updateError
+
+      setPedidos((prev) =>
+        prev.map((p) =>
+          p.id === detalle.pedido.id
+            ? { ...p, numero_guia: numeroLimpio, estado_pedido: 'enviado' }
+            : p
+        )
+      )
+      setDetalle((d) => ({
+        ...d,
+        pedido: { ...d.pedido, numero_guia: numeroLimpio, estado_pedido: 'enviado' },
+      }))
+      setInputGuiaCoord('')
+      setEditandoGuiaCoord(false)
+    } catch (err) {
+      setErrorGuiaCoord('No se pudo guardar la guía. ' + err.message)
+    } finally {
+      setGuardandoGuiaCoord(false)
+    }
+  }
+
   return (
     <div>
       <PageHeader
@@ -311,6 +370,16 @@ export default function Pedidos() {
                         {pedido.metodo_pago === 'contraentrega' && (
                           <span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white" style={{ backgroundColor: '#FF6B00' }}>
                             Contraentrega
+                          </span>
+                        )}
+                        {pedido.proveedor_cotizacion === 'coordinadora' && (
+                          <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-700">
+                            COOR
+                          </span>
+                        )}
+                        {pedido.proveedor_cotizacion === 'heka' && (
+                          <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-700">
+                            HEKA
                           </span>
                         )}
                       </div>
@@ -461,7 +530,7 @@ export default function Pedidos() {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-4">
+            <div className="border-t border-slate-200 pt-4 space-y-4">
               <div className="flex gap-6 text-sm">
                 <div>
                   <span className="text-slate-500">Subtotal: </span>
@@ -476,24 +545,128 @@ export default function Pedidos() {
                   <span className="font-semibold text-slate-900">{formatPrecio(detalle.pedido.total)}</span>
                 </div>
               </div>
-              {detalle.pedido.metodo_envio !== 'recogida_local' && (
-                detalle.pedido.heka_guide_number ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-medium text-green-700">
-                      Guía: {detalle.pedido.heka_guide_number}
-                    </span>
-                    {detalle.pedido.heka_shipment_id && (
-                      <button
-                        type="button"
-                        disabled={cargandoPdf === detalle.pedido.id}
-                        onClick={() => descargarPdf(detalle.pedido)}
-                        className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-default disabled:opacity-50"
-                      >
-                        {cargandoPdf === detalle.pedido.id ? 'Descargando…' : '📄 Descargar guía PDF'}
-                      </button>
-                    )}
-                  </div>
-                ) : (
+
+              {detalle.pedido.metodo_envio !== 'recogida_local' && (() => {
+                const esCoord = detalle.pedido.proveedor_cotizacion === 'coordinadora'
+                const tieneGuia = !!detalle.pedido.numero_guia
+                const tieneGuiaHeka = !!detalle.pedido.heka_guide_number
+
+                // ── COORDINADORA ──────────────────────────────────────────
+                if (esCoord) {
+                  const esContraentrega = detalle.pedido.metodo_pago === 'contraentrega'
+                  const contenido = items.map((i) => `${i.nombre_producto} x${i.cantidad}`).join(' · ') || '—'
+
+                  if (tieneGuia && !editandoGuiaCoord) {
+                    return (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-medium text-green-700">
+                          Guía Coordinadora: {detalle.pedido.numero_guia}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => { setInputGuiaCoord(detalle.pedido.numero_guia); setEditandoGuiaCoord(true); setErrorGuiaCoord('') }}
+                          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                        >
+                          ✏️ Editar número
+                        </button>
+                      </div>
+                    )
+                  }
+
+                  return (
+                    <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 space-y-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
+                        📋 Datos para crear la guía en Coordinadora
+                      </p>
+
+                      {[
+                        { label: 'Destinatario', valor: detalle.pedido.cliente_nombre },
+                        { label: 'Teléfono', valor: detalle.pedido.cliente_telefono },
+                        { label: 'Dirección', valor: detalle.pedido.direccion },
+                        { label: 'Ciudad', valor: [detalle.pedido.ciudad, detalle.pedido.departamento].filter(Boolean).join(', ') },
+                        { label: 'Contenido', valor: contenido },
+                        { label: 'Valor declarado', valor: formatPrecio(detalle.pedido.subtotal) },
+                        ...(esContraentrega ? [{
+                          label: 'Contraentrega — recaudar',
+                          valor: formatPrecio(detalle.pedido.total),
+                          destacado: true,
+                        }] : []),
+                      ].map(({ label, valor, destacado }) => (
+                        <div key={label} className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-sm shadow-sm">
+                          <span className="text-slate-500 shrink-0">{label}</span>
+                          <span className={`font-medium truncate ${destacado ? 'text-orange-700' : 'text-slate-900'}`}>{valor || '—'}</span>
+                          <button
+                            type="button"
+                            onClick={() => copiarAlPortapapeles(valor)}
+                            title="Copiar"
+                            className="shrink-0 rounded border border-slate-200 px-2 py-0.5 text-[11px] text-slate-500 hover:bg-slate-100 active:bg-slate-200"
+                          >
+                            Copiar
+                          </button>
+                        </div>
+                      ))}
+
+                      <div className="pt-1 space-y-1">
+                        <label className="block text-xs font-medium text-blue-700">
+                          {editandoGuiaCoord ? 'Corregir número de guía' : 'Número de guía (pegar desde Coordinadora)'}
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="Ej. 9512345678"
+                            value={inputGuiaCoord}
+                            onChange={(e) => { setInputGuiaCoord(e.target.value); setErrorGuiaCoord('') }}
+                            className={`flex-1 rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2 ${errorGuiaCoord ? 'border-red-300 focus:border-red-400 focus:ring-red-100' : 'border-slate-300 focus:border-blue-400 focus:ring-blue-100'}`}
+                          />
+                          <button
+                            type="button"
+                            disabled={guardandoGuiaCoord}
+                            onClick={guardarGuiaCoordinadora}
+                            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                          >
+                            {guardandoGuiaCoord ? 'Guardando…' : 'Guardar guía'}
+                          </button>
+                          {editandoGuiaCoord && (
+                            <button
+                              type="button"
+                              onClick={() => { setEditandoGuiaCoord(false); setInputGuiaCoord(''); setErrorGuiaCoord('') }}
+                              className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"
+                            >
+                              Cancelar
+                            </button>
+                          )}
+                        </div>
+                        {errorGuiaCoord && (
+                          <p className="text-xs text-red-600">{errorGuiaCoord}</p>
+                        )}
+                      </div>
+                    </div>
+                  )
+                }
+
+                // ── HEKA (comportamiento sin cambios) ─────────────────────
+                if (tieneGuiaHeka) {
+                  return (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-medium text-green-700">
+                        Guía: {detalle.pedido.heka_guide_number}
+                      </span>
+                      {detalle.pedido.heka_shipment_id && (
+                        <button
+                          type="button"
+                          disabled={cargandoPdf === detalle.pedido.id}
+                          onClick={() => descargarPdf(detalle.pedido)}
+                          className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-default disabled:opacity-50"
+                        >
+                          {cargandoPdf === detalle.pedido.id ? 'Descargando…' : '📄 Descargar guía PDF'}
+                        </button>
+                      )}
+                    </div>
+                  )
+                }
+
+                return (
                   <button
                     type="button"
                     onClick={() => abrirModalGuia(detalle.pedido)}
@@ -502,7 +675,7 @@ export default function Pedidos() {
                     📦 Generar guía
                   </button>
                 )
-              )}
+              })()}
             </div>
           </div>
         )}
