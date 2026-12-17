@@ -39,28 +39,40 @@ function Toast({ msg, onDone }) {
 }
 
 const ENLACES_RAPIDOS = [
-  { label: 'Catálogo — iPhone', value: '/catalogo/iphone' },
+  { label: 'Catálogo — iPhone',     value: '/catalogo/iphone' },
   { label: 'Catálogo — Accesorios', value: '/catalogo/accesorios' },
-  { label: 'Catálogo — Samsung', value: '/catalogo/samsung' },
-  { label: 'Catálogo — Fundas', value: '/catalogo/fundas' },
-  { label: 'Inicio', value: '/' },
-  { label: 'Personalizado…', value: '__custom__' },
+  { label: 'Catálogo — Samsung',    value: '/catalogo/samsung' },
+  { label: 'Catálogo — Fundas',     value: '/catalogo/fundas' },
+  { label: 'Inicio',                value: '/' },
 ]
 
 const BUCKET = 'assets'
 const FOLDER = 'banners'
-const MAX_BYTES_DESKTOP = 2 * 1024 * 1024
-const MAX_BYTES_MOBILE  = 2 * 1024 * 1024
-const WARN_BYTES_DESKTOP = 300 * 1024
-const WARN_BYTES_MOBILE  = 150 * 1024
+const MAX_BYTES = 2 * 1024 * 1024
 const REC_DESKTOP = { w: 1440, h: 560 }
 const REC_MOBILE  = { w: 800,  h: 900 }
 
-function unique(ext) {
-  const ts = new Date().toISOString().replace(/[:.]/g, '-')
-  return `${FOLDER}/${ts}.${ext}`
+// tamaños del botón: igual que en la tienda
+const TAMANOS = {
+  pequeno: { label: 'Pequeño',  desk: { fs: 13, pv: 8,  ph: 16 }, mob: { fs: 11, pv: 8,  ph: 16 } },
+  mediano: { label: 'Mediano',  desk: { fs: 16, pv: 10, ph: 22 }, mob: { fs: 14, pv: 10, ph: 22 } },
+  grande:  { label: 'Grande',   desk: { fs: 20, pv: 14, ph: 30 }, mob: { fs: 18, pv: 14, ph: 30 } },
 }
 
+const COLORES_RAPIDOS = ['#FF2D00', '#000000', '#FFFFFF']
+
+const ATAJOS = [
+  { label: '↖', x: 12, y: 15 }, { label: '↑', x: 50, y: 15 }, { label: '↗', x: 88, y: 15 },
+  { label: '←', x: 12, y: 50 }, { label: '·', x: 50, y: 50 }, { label: '→', x: 88, y: 50 },
+  { label: '↙', x: 12, y: 85 }, { label: '↓', x: 50, y: 85 }, { label: '↘', x: 88, y: 85 },
+]
+
+function isHex(v) { return /^#[0-9A-Fa-f]{6}$/.test(v) }
+
+function unique(e) {
+  const ts = new Date().toISOString().replace(/[:.]/g, '-')
+  return `${FOLDER}/${ts}.${e}`
+}
 function ext(file) { return file.name.split('.').pop().toLowerCase() }
 
 async function medidas(file) {
@@ -76,7 +88,7 @@ async function medidas(file) {
 // ─── ImagePicker ────────────────────────────────────────────────────────────
 
 function ImagePicker({ label, rec, warnKB, url, onChange }) {
-  const [local, setLocal] = useState(null)   // { file, preview, size, dims }
+  const [local, setLocal] = useState(null)
   const [warn, setWarn]   = useState('')
   const [err, setErr]     = useState('')
   const inp = useRef()
@@ -86,7 +98,7 @@ function ImagePicker({ label, rec, warnKB, url, onChange }) {
     if (!file) return
     const e = ext(file)
     if (!['jpg','jpeg','png','webp'].includes(e)) { setErr('Solo JPG, PNG o WebP.'); return }
-    if (file.size > MAX_BYTES_DESKTOP) { setErr('El archivo supera 2 MB.'); return }
+    if (file.size > MAX_BYTES) { setErr('El archivo supera 2 MB.'); return }
     const preview = URL.createObjectURL(file)
     const dims = await medidas(file)
     const warnings = []
@@ -96,7 +108,7 @@ function ImagePicker({ label, rec, warnKB, url, onChange }) {
       if (dw > 100 || dh > 100) warnings.push(`Medidas: ${dims.w}×${dims.h}px (recomendado ${rec.w}×${rec.h}px).`)
     }
     setWarn(warnings.join(' '))
-    setLocal({ file, preview, size: file.size, dims })
+    setLocal({ file, preview, dims })
     onChange({ file, preview, dims })
   }
 
@@ -123,30 +135,147 @@ function ImagePicker({ label, rec, warnKB, url, onChange }) {
   )
 }
 
-// ─── Vista previa ────────────────────────────────────────────────────────────
+// ─── DraggablePreview ────────────────────────────────────────────────────────
 
-function Preview({ desktopUrl, mobileUrl, textoAlt, textBoton }) {
-  const [modo, setModo] = useState('desktop')
-  const url = modo === 'desktop' ? desktopUrl : mobileUrl
-  if (!url) return null
+function DraggablePreview({ imageUrl, textoAlt, textBoton, x, y, onMove, mode, tamano, colorFondo, colorTexto }) {
+  const containerRef = useRef()
+  const dragging = useRef(false)
+
+  const sz = (TAMANOS[tamano] || TAMANOS.mediano)[mode === 'mobile' ? 'mob' : 'desk']
+
+  function clamp(v) { return Math.min(100, Math.max(0, v)) }
+
+  function getPercent(e) {
+    const rect = containerRef.current.getBoundingClientRect()
+    return {
+      x: clamp((e.clientX - rect.left) / rect.width * 100),
+      y: clamp((e.clientY - rect.top)  / rect.height * 100),
+    }
+  }
+
+  function onPointerDown(e) {
+    e.preventDefault()
+    dragging.current = true
+    containerRef.current.setPointerCapture(e.pointerId)
+    onMove(getPercent(e))
+  }
+
+  function onPointerMove(e) {
+    if (!dragging.current) return
+    onMove(getPercent(e))
+  }
+
+  function onPointerUp() { dragging.current = false }
+
+  const aspectRatio = mode === 'desktop' ? '1440/560' : '800/900'
+
   return (
-    <div className="space-y-2">
-      <div className="flex gap-2">
-        {['desktop','mobile'].map(m => (
-          <button key={m} type="button" onClick={() => setModo(m)}
-            className={`rounded-lg px-3 py-1 text-xs font-medium border ${modo===m ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
-            {m === 'desktop' ? '🖥 Computador' : '📱 Celular'}
+    <div
+      ref={containerRef}
+      className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-900 cursor-crosshair select-none touch-none w-full"
+      style={{ aspectRatio }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+    >
+      {imageUrl
+        ? <img src={imageUrl} alt={textoAlt} className="absolute inset-0 h-full w-full object-cover pointer-events-none" />
+        : <div className="absolute inset-0 flex items-center justify-center text-slate-500 text-xs pointer-events-none">Sin imagen</div>
+      }
+      {textBoton && (
+        <div
+          className="absolute pointer-events-none"
+          style={{ left: `${x}%`, top: `${y}%`, transform: `translate(-${x}%, -${y}%)` }}
+        >
+          <span style={{
+            display: 'inline-block',
+            fontSize: sz.fs,
+            padding: `${sz.pv}px ${sz.ph}px`,
+            backgroundColor: isHex(colorFondo) ? colorFondo : '#FF2D00',
+            color: isHex(colorTexto) ? colorTexto : '#FFFFFF',
+            borderRadius: 9999,
+            fontWeight: 600,
+            lineHeight: 1.2,
+            whiteSpace: 'nowrap',
+            boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
+          }}>
+            {textBoton}
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AtajosGrid({ onAtajo, onReset }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="grid grid-cols-3 gap-1">
+        {ATAJOS.map((a) => (
+          <button key={`${a.x}-${a.y}`} type="button"
+            onClick={() => onAtajo(a.x, a.y)}
+            className="rounded border border-slate-200 py-1 text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+            title={`x=${a.x}% y=${a.y}%`}>
+            {a.label}
           </button>
         ))}
       </div>
-      <div className={`relative overflow-hidden rounded-xl border border-slate-200 bg-slate-900 ${modo==='mobile' ? 'max-w-[220px]' : 'w-full'}`}>
-        <img src={url} alt={textoAlt} className="w-full object-cover" />
-        {textBoton && (
-          <div className="absolute inset-0 flex items-end justify-center pb-4">
-            <span className="rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-slate-900 shadow">{textBoton}</span>
-          </div>
+      <button type="button" onClick={onReset}
+        className="w-full rounded border border-slate-200 py-1 text-xs text-slate-400 hover:bg-slate-50">
+        Restablecer posición (8, 85)
+      </button>
+    </div>
+  )
+}
+
+// ─── ColorPicker ─────────────────────────────────────────────────────────────
+
+function ColorPicker({ label, value, onChange }) {
+  const [inputVal, setInputVal] = useState(value)
+  const [err, setErr] = useState('')
+
+  // Sync cuando el valor cambia externamente (p.ej. al cargar un banner para editar)
+  useEffect(() => { setInputVal(value) }, [value])
+
+  function selectRapido(c) {
+    setErr('')
+    setInputVal(c)
+    onChange(c)
+  }
+
+  function handleCustom(v) {
+    setInputVal(v)
+    if (v === '') { setErr(''); return }
+    if (isHex(v)) { setErr(''); onChange(v) }
+    else setErr('Formato inválido (ej. #FF2D00)')
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <label className="block text-xs font-medium text-slate-700">{label}</label>
+      <div className="flex flex-wrap items-center gap-2">
+        {COLORES_RAPIDOS.map(c => (
+          <button key={c} type="button" onClick={() => selectRapido(c)} title={c}
+            className="h-7 w-7 shrink-0 rounded-full transition-transform hover:scale-110"
+            style={{
+              backgroundColor: c,
+              outline: value === c ? '3px solid #3b82f6' : '2px solid #e2e8f0',
+              outlineOffset: value === c ? '2px' : '0px',
+            }}
+          />
+        ))}
+        <input
+          value={inputVal}
+          onChange={e => handleCustom(e.target.value)}
+          className="w-24 shrink-0 rounded-lg border border-slate-300 px-2 py-1 text-xs outline-none focus:border-brand-500"
+        />
+        {isHex(inputVal) && inputVal !== value && (
+          <span className="h-6 w-6 shrink-0 rounded-full border border-slate-200"
+            style={{ backgroundColor: inputVal }} />
         )}
       </div>
+      {err && <p className="text-xs text-red-600">{err}</p>}
     </div>
   )
 }
@@ -158,6 +287,11 @@ const FORM_VACIO = {
   fecha_inicio: '', fecha_fin: '',
   imagen_desktop_url: '', imagen_mobile_url: '',
   activo: true,
+  boton_x_desktop: 8, boton_y_desktop: 85,
+  boton_x_mobile: 8,  boton_y_mobile: 85,
+  boton_tamano: 'mediano',
+  boton_color_fondo: '#FF2D00',
+  boton_color_texto: '#FFFFFF',
   _enlaceMode: 'quick', _customEnlace: '',
   _desktop: null, _mobile: null,
 }
@@ -165,9 +299,16 @@ const FORM_VACIO = {
 function BannerForm({ initial, onSave, onCancel, saving }) {
   const [f, setF] = useState(() => {
     if (!initial) return { ...FORM_VACIO }
-    const enlaceRapido = ENLACES_RAPIDOS.find(e => e.value === initial.enlace && e.value !== '__custom__')
+    const enlaceRapido = ENLACES_RAPIDOS.find(e => e.value === initial.enlace)
     return {
       ...FORM_VACIO, ...initial,
+      boton_x_desktop: initial.boton_x_desktop ?? 8,
+      boton_y_desktop: initial.boton_y_desktop ?? 85,
+      boton_x_mobile:  initial.boton_x_mobile  ?? 8,
+      boton_y_mobile:  initial.boton_y_mobile  ?? 85,
+      boton_tamano:    initial.boton_tamano    || 'mediano',
+      boton_color_fondo: initial.boton_color_fondo || '#FF2D00',
+      boton_color_texto: initial.boton_color_texto || '#FFFFFF',
       fecha_inicio: initial.fecha_inicio ? initial.fecha_inicio.slice(0,16) : '',
       fecha_fin:    initial.fecha_fin    ? initial.fecha_fin.slice(0,16)    : '',
       _enlaceMode: enlaceRapido ? 'quick' : 'custom',
@@ -175,7 +316,6 @@ function BannerForm({ initial, onSave, onCancel, saving }) {
       _desktop: null, _mobile: null,
     }
   })
-  const [previewTab, setPreviewTab] = useState('desktop')
 
   function set(k, v) { setF(p => ({ ...p, [k]: v })) }
 
@@ -185,6 +325,8 @@ function BannerForm({ initial, onSave, onCancel, saving }) {
 
   function handleSubmit(e) {
     e.preventDefault()
+    const colorFondo = isHex(f.boton_color_fondo) ? f.boton_color_fondo : '#FF2D00'
+    const colorTexto = isHex(f.boton_color_texto) ? f.boton_color_texto : '#FFFFFF'
     onSave({
       nombre:              f.nombre.trim(),
       texto_alternativo:   f.texto_alternativo.trim(),
@@ -195,6 +337,13 @@ function BannerForm({ initial, onSave, onCancel, saving }) {
       activo:              f.activo,
       imagen_desktop_url:  f.imagen_desktop_url,
       imagen_mobile_url:   f.imagen_mobile_url,
+      boton_x_desktop:     f.boton_x_desktop,
+      boton_y_desktop:     f.boton_y_desktop,
+      boton_x_mobile:      f.boton_x_mobile,
+      boton_y_mobile:      f.boton_y_mobile,
+      boton_tamano:        f.boton_tamano,
+      boton_color_fondo:   colorFondo,
+      boton_color_texto:   colorTexto,
       _desktop:            f._desktop,
       _mobile:             f._mobile,
     })
@@ -213,10 +362,10 @@ function BannerForm({ initial, onSave, onCancel, saving }) {
       {/* Imágenes */}
       <ImagePicker label="Imagen computador *" rec={REC_DESKTOP} warnKB={300}
         url={f.imagen_desktop_url}
-        onChange={v => setF(p => ({ ...p, _desktop: v, imagen_desktop_url: p.imagen_desktop_url }))} />
+        onChange={v => setF(p => ({ ...p, _desktop: v }))} />
       <ImagePicker label="Imagen celular *" rec={REC_MOBILE} warnKB={150}
         url={f.imagen_mobile_url}
-        onChange={v => setF(p => ({ ...p, _mobile: v, imagen_mobile_url: p.imagen_mobile_url }))} />
+        onChange={v => setF(p => ({ ...p, _mobile: v }))} />
 
       {/* Texto alternativo */}
       <div>
@@ -243,7 +392,7 @@ function BannerForm({ initial, onSave, onCancel, saving }) {
           <select value={f.enlace} onChange={e => set('enlace', e.target.value)}
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500">
             <option value="">Sin enlace</option>
-            {ENLACES_RAPIDOS.filter(e => e.value !== '__custom__').map(e => (
+            {ENLACES_RAPIDOS.map(e => (
               <option key={e.value} value={e.value}>{e.label} ({e.value})</option>
             ))}
           </select>
@@ -261,6 +410,84 @@ function BannerForm({ initial, onSave, onCancel, saving }) {
           className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
           placeholder="Ej. Ver oferta · si está vacío no aparece botón" />
       </div>
+
+      {/* Tamaño del botón */}
+      <div>
+        <label className="block text-sm font-medium text-slate-700 mb-1.5">Tamaño del botón</label>
+        <div className="flex gap-2">
+          {Object.entries(TAMANOS).map(([k, t]) => (
+            <button key={k} type="button" onClick={() => set('boton_tamano', k)}
+              className={`flex-1 rounded-lg border py-1.5 text-xs font-medium ${f.boton_tamano === k ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Colores */}
+      <div className="space-y-3">
+        <ColorPicker label="Color del botón" value={f.boton_color_fondo}
+          onChange={v => set('boton_color_fondo', v)} />
+        <ColorPicker label="Color del texto" value={f.boton_color_texto}
+          onChange={v => set('boton_color_texto', v)} />
+      </div>
+
+      {/* Vistas previas arrastrables */}
+      {(desktopPreview || mobilePreview) && (
+        <div className="space-y-5">
+          {/* Desktop */}
+          {desktopPreview && (
+            <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">🖥 Computador — arrastra el botón</p>
+              <DraggablePreview
+                imageUrl={desktopPreview}
+                textoAlt={f.texto_alternativo}
+                textBoton={f.texto_boton}
+                x={f.boton_x_desktop}
+                y={f.boton_y_desktop}
+                mode="desktop"
+                tamano={f.boton_tamano}
+                colorFondo={f.boton_color_fondo}
+                colorTexto={f.boton_color_texto}
+                onMove={({ x, y }) => setF(p => ({ ...p, boton_x_desktop: +x.toFixed(1), boton_y_desktop: +y.toFixed(1) }))}
+              />
+              <AtajosGrid
+                onAtajo={(x, y) => setF(p => ({ ...p, boton_x_desktop: x, boton_y_desktop: y }))}
+                onReset={() => setF(p => ({ ...p, boton_x_desktop: 8, boton_y_desktop: 85 }))}
+              />
+              <p className="text-xs text-slate-400 text-right">x={f.boton_x_desktop}% y={f.boton_y_desktop}%</p>
+            </div>
+          )}
+
+          {/* Mobile */}
+          {mobilePreview && (
+            <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">📱 Celular — arrastra el botón</p>
+              <div className="flex justify-center">
+                <div className="w-48">
+                  <DraggablePreview
+                    imageUrl={mobilePreview}
+                    textoAlt={f.texto_alternativo}
+                    textBoton={f.texto_boton}
+                    x={f.boton_x_mobile}
+                    y={f.boton_y_mobile}
+                    mode="mobile"
+                    tamano={f.boton_tamano}
+                    colorFondo={f.boton_color_fondo}
+                    colorTexto={f.boton_color_texto}
+                    onMove={({ x, y }) => setF(p => ({ ...p, boton_x_mobile: +x.toFixed(1), boton_y_mobile: +y.toFixed(1) }))}
+                  />
+                </div>
+              </div>
+              <AtajosGrid
+                onAtajo={(x, y) => setF(p => ({ ...p, boton_x_mobile: x, boton_y_mobile: y }))}
+                onReset={() => setF(p => ({ ...p, boton_x_mobile: 8, boton_y_mobile: 85 }))}
+              />
+              <p className="text-xs text-slate-400 text-right">x={f.boton_x_mobile}% y={f.boton_y_mobile}%</p>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Fechas */}
       <div className="grid grid-cols-2 gap-3">
@@ -287,15 +514,6 @@ function BannerForm({ initial, onSave, onCancel, saving }) {
         <span className="text-sm text-slate-700">Activo</span>
       </label>
 
-      {/* Vista previa */}
-      {(desktopPreview || mobilePreview) && (
-        <div className="rounded-xl border border-slate-200 p-3 space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Vista previa</p>
-          <Preview desktopUrl={desktopPreview} mobileUrl={mobilePreview}
-            textoAlt={f.texto_alternativo} textBoton={f.texto_boton} />
-        </div>
-      )}
-
       {/* Acciones */}
       <div className="flex gap-3 pt-2">
         <button type="submit" disabled={saving}
@@ -320,7 +538,6 @@ export default function Banners() {
   const [toast,   setToast]   = useState(null)
   const toastKey = useRef(0)
 
-  // 'list' | 'crear' | {banner} para editar
   const [vista, setVista] = useState('list')
   const [saving, setSaving] = useState(false)
 
@@ -329,7 +546,6 @@ export default function Banners() {
     setToast({ msg, key: toastKey.current })
   }, [])
 
-  // ── carga ──
   async function loadBanners() {
     setLoading(true); setError('')
     const { data, error } = await supabase
@@ -343,12 +559,10 @@ export default function Banners() {
 
   useEffect(() => { loadBanners() }, [])
 
-  // ── activos count ──
   function countActivos(lista = banners) {
     return lista.filter(b => estadoBanner(b) === 'activo').length
   }
 
-  // ── toggle activo ──
   async function toggleActivo(banner) {
     const activosActuales = countActivos()
     if (banner.activo && activosActuales <= 1) {
@@ -362,13 +576,11 @@ export default function Banners() {
     showToast(nuevo ? '✓ Banner activado' : '✓ Banner desactivado')
   }
 
-  // ── mover orden ──
   async function moverOrden(idx, dir) {
     const lista = [...banners]
     const target = idx + dir
     if (target < 0 || target >= lista.length) return
     ;[lista[idx], lista[target]] = [lista[target], lista[idx]]
-    // renumerar 1..n con updates individuales (upsert requiere constraint explícita)
     const updates = lista.map((b, i) => supabase.from('banners').update({ orden: i + 1 }).eq('id', b.id))
     const results = await Promise.all(updates)
     const err = results.find(r => r.error)
@@ -376,7 +588,6 @@ export default function Banners() {
     setBanners(lista.map((b, i) => ({ ...b, orden: i + 1 })))
   }
 
-  // ── borrar ──
   async function borrar(banner) {
     const activosActuales = countActivos()
     if (estadoBanner(banner) === 'activo' && activosActuales <= 1) {
@@ -387,7 +598,6 @@ export default function Banners() {
     const { error } = await supabase.from('banners').delete().eq('id', banner.id)
     if (error) { showToast('❌ No se pudo eliminar.'); return }
     const nueva = banners.filter(b => b.id !== banner.id)
-    // renumerar
     if (nueva.length) {
       await Promise.all(nueva.map((b, i) => supabase.from('banners').update({ orden: i + 1 }).eq('id', b.id)))
     }
@@ -395,7 +605,6 @@ export default function Banners() {
     showToast('✓ Banner eliminado')
   }
 
-  // ── subir imagen ──
   async function subirImagen(file) {
     const e = ext(file)
     const path = unique(e)
@@ -405,7 +614,6 @@ export default function Banners() {
     return data.publicUrl
   }
 
-  // ── guardar (crear/editar) ──
   async function guardar(vals) {
     setSaving(true)
     try {
@@ -416,6 +624,15 @@ export default function Banners() {
       if (vals._mobile?.file)  mobileUrl  = await subirImagen(vals._mobile.file)
 
       const isEditar = typeof vista === 'object'
+
+      if (isEditar && !vals.activo) {
+        const eraActivo = estadoBanner(vista) === 'activo'
+        if (eraActivo && countActivos() <= 1) {
+          showToast('⚠️ Debe haber al menos un banner activo; si no, la tienda mostrará los banners de respaldo antiguos.')
+          setSaving(false); return
+        }
+      }
+
       const payload = {
         nombre:             vals.nombre,
         texto_alternativo:  vals.texto_alternativo,
@@ -426,15 +643,13 @@ export default function Banners() {
         activo:             vals.activo,
         imagen_desktop_url: desktopUrl,
         imagen_mobile_url:  mobileUrl,
-      }
-
-      // Advertencia si va a quedar sin activos
-      if (isEditar && !vals.activo) {
-        const eraActivo = estadoBanner(vista) === 'activo'
-        if (eraActivo && countActivos() <= 1) {
-          showToast('⚠️ Debe haber al menos un banner activo; si no, la tienda mostrará los banners de respaldo antiguos.')
-          setSaving(false); return
-        }
+        boton_x_desktop:    vals.boton_x_desktop,
+        boton_y_desktop:    vals.boton_y_desktop,
+        boton_x_mobile:     vals.boton_x_mobile,
+        boton_y_mobile:     vals.boton_y_mobile,
+        boton_tamano:       vals.boton_tamano,
+        boton_color_fondo:  vals.boton_color_fondo,
+        boton_color_texto:  vals.boton_color_texto,
       }
 
       if (isEditar) {
@@ -509,7 +724,6 @@ export default function Banners() {
       <div className="space-y-3">
         {banners.map((b, idx) => (
           <div key={b.id} className="flex gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-            {/* miniatura */}
             <div className="h-20 w-28 shrink-0 overflow-hidden rounded-lg border border-slate-100 bg-slate-50">
               {b.imagen_desktop_url
                 ? <img src={b.imagen_desktop_url} alt={b.texto_alternativo || b.nombre} className="h-full w-full object-cover" />
@@ -517,7 +731,6 @@ export default function Banners() {
               }
             </div>
 
-            {/* info */}
             <div className="flex flex-1 flex-col justify-between min-w-0">
               <div className="flex flex-wrap items-start gap-2">
                 <span className="truncate text-sm font-medium text-slate-900">{b.nombre}</span>
@@ -525,24 +738,20 @@ export default function Banners() {
               </div>
               {b.enlace && <p className="mt-0.5 truncate text-xs text-slate-400">{b.enlace}</p>}
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                {/* toggle activo */}
                 <button type="button" onClick={() => toggleActivo(b)}
                   title={b.activo ? 'Desactivar' : 'Activar'}
                   className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50">
                   <span className={`inline-block h-3 w-5 rounded-full transition-colors ${b.activo ? 'bg-green-500' : 'bg-slate-300'}`} />
                   {b.activo ? 'Activo' : 'Inactivo'}
                 </button>
-                {/* subir/bajar */}
                 <button type="button" onClick={() => moverOrden(idx, -1)} disabled={idx === 0}
                   className="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 disabled:opacity-30" title="Subir">↑</button>
                 <button type="button" onClick={() => moverOrden(idx, 1)} disabled={idx === banners.length - 1}
                   className="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 disabled:opacity-30" title="Bajar">↓</button>
-                {/* editar */}
                 <button type="button" onClick={() => setVista(b)}
                   className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50">
                   ✏️ Editar
                 </button>
-                {/* borrar */}
                 <button type="button" onClick={() => borrar(b)}
                   className="rounded-lg border border-red-100 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50">
                   🗑 Borrar
@@ -550,7 +759,6 @@ export default function Banners() {
               </div>
             </div>
 
-            {/* orden */}
             <div className="shrink-0 self-start rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-mono text-slate-500">
               #{b.orden}
             </div>
