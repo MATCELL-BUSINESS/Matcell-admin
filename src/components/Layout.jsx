@@ -14,6 +14,7 @@ const navItems = [
   { to: '/usuarios', label: 'Usuarios', icon: '👥', badge: 'usuarios' },
   { to: '/stock', label: 'Stock', icon: '🗃️' },
   { to: '/historial', label: 'Historial', icon: '📋' },
+  { to: '/banners', label: 'Banners', icon: '🖼️' },
   { to: '/envios', label: 'Envíos', icon: '🚚' },
   { to: '/configuracion-tienda', label: 'Configuración', icon: '⚙️' },
 ]

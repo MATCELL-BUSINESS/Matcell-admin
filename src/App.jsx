@@ -13,6 +13,7 @@ import Stock from './pages/Stock'
 import Historial from './pages/Historial'
 import ConfiguracionEnvios from './pages/ConfiguracionEnvios'
 import ConfiguracionTienda from './pages/ConfiguracionTienda'
+import Banners from './pages/Banners'
 
 export default function App() {
   return (
@@ -34,6 +35,7 @@ export default function App() {
               <Route path="/historial" element={<Historial />} />
               <Route path="/envios" element={<ConfiguracionEnvios />} />
               <Route path="/configuracion-tienda" element={<ConfiguracionTienda />} />
+              <Route path="/banners" element={<Banners />} />
             </Route>
           </Route>
 
