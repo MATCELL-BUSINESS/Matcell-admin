@@ -52,12 +52,15 @@ const MAX_BYTES = 2 * 1024 * 1024
 const REC_DESKTOP = { w: 1440, h: 560 }
 const REC_MOBILE  = { w: 800,  h: 900 }
 
-// tamaños del botón: igual que en la tienda
+// Idéntico al objeto TAMANOS de matcell-web/src/components/home/Hero.jsx
 const TAMANOS = {
-  pequeno: { label: 'Pequeño',  desk: { fs: 13, pv: 8,  ph: 16 }, mob: { fs: 11, pv: 8,  ph: 16 } },
-  mediano: { label: 'Mediano',  desk: { fs: 16, pv: 10, ph: 22 }, mob: { fs: 14, pv: 10, ph: 22 } },
-  grande:  { label: 'Grande',   desk: { fs: 20, pv: 14, ph: 30 }, mob: { fs: 18, pv: 14, ph: 30 } },
+  pequeno: { label: 'Pequeño', fs: 13, fsMobile: 11, py: 8,  px: 16, pyM: 7,  pxM: 14 },
+  mediano: { label: 'Mediano', fs: 16, fsMobile: 14, py: 14, px: 32, pyM: 12, pxM: 24 },
+  grande:  { label: 'Grande',  fs: 20, fsMobile: 18, py: 14, px: 30, pyM: 12, pxM: 22 },
 }
+// Anchos de referencia: hero ocupa 90vh ≈ 580px a 645px de pantalla (portátil típico)
+const REF_W_DESKTOP = 1440
+const REF_W_MOBILE  = 390
 
 const COLORES_RAPIDOS = ['#FF2D00', '#000000', '#FFFFFF']
 
@@ -118,7 +121,7 @@ function ImagePicker({ label, rec, warnKB, url, onChange }) {
       <label className="block text-sm font-medium text-slate-700">{label}</label>
       <p className="text-xs text-slate-400">Recomendado {rec.w}×{rec.h}px · JPG, PNG o WebP · máx. 2 MB</p>
       {preview && (
-        <img src={preview} alt="" className="h-24 w-full rounded-lg border border-slate-200 object-cover" />
+        <img src={preview} alt="" className="h-24 w-full rounded-lg border border-slate-200 object-contain bg-slate-50" />
       )}
       {local?.dims && (
         <p className="text-xs text-slate-500">Medidas reales: {local.dims.w}×{local.dims.h}px</p>
@@ -140,8 +143,14 @@ function ImagePicker({ label, rec, warnKB, url, onChange }) {
 function DraggablePreview({ imageUrl, textoAlt, textBoton, x, y, onMove, mode, tamano, colorFondo, colorTexto }) {
   const containerRef = useRef()
   const dragging = useRef(false)
+  const [verCompleta, setVerCompleta] = useState(false)
 
-  const sz = (TAMANOS[tamano] || TAMANOS.mediano)[mode === 'mobile' ? 'mob' : 'desk']
+  const isMobile = mode === 'mobile'
+  const t = TAMANOS[tamano] || TAMANOS.mediano
+  const REF_W = isMobile ? REF_W_MOBILE : REF_W_DESKTOP
+  const fs  = isMobile ? t.fsMobile : t.fs
+  const py  = isMobile ? t.pyM      : t.py
+  const px  = isMobile ? t.pxM      : t.px
 
   function clamp(v) { return Math.min(100, Math.max(0, v)) }
 
@@ -167,43 +176,58 @@ function DraggablePreview({ imageUrl, textoAlt, textBoton, x, y, onMove, mode, t
 
   function onPointerUp() { dragging.current = false }
 
-  const aspectRatio = mode === 'desktop' ? '1440/560' : '800/900'
+  // Proporciones reales de la tienda (height: 90vh, referencia 645px de pantalla → ≈580px)
+  const aspectRatio = isMobile ? '390/700' : '1440/580'
 
   return (
-    <div
-      ref={containerRef}
-      className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-900 cursor-crosshair select-none touch-none w-full"
-      style={{ aspectRatio }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-    >
-      {imageUrl
-        ? <img src={imageUrl} alt={textoAlt} className="absolute inset-0 h-full w-full object-cover pointer-events-none" />
-        : <div className="absolute inset-0 flex items-center justify-center text-slate-500 text-xs pointer-events-none">Sin imagen</div>
-      }
-      {textBoton && (
-        <div
-          className="absolute pointer-events-none"
-          style={{ left: `${x}%`, top: `${y}%`, transform: `translate(-${x}%, -${y}%)` }}
-        >
-          <span style={{
-            display: 'inline-block',
-            fontSize: sz.fs,
-            padding: `${sz.pv}px ${sz.ph}px`,
-            backgroundColor: isHex(colorFondo) ? colorFondo : '#FF2D00',
-            color: isHex(colorTexto) ? colorTexto : '#FFFFFF',
-            borderRadius: 9999,
-            fontWeight: 600,
-            lineHeight: 1.2,
-            whiteSpace: 'nowrap',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
-          }}>
-            {textBoton}
-          </span>
-        </div>
-      )}
+    <div className="space-y-1">
+      <div
+        ref={containerRef}
+        className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-900 cursor-crosshair select-none touch-none w-full"
+        style={{ aspectRatio, containerType: 'inline-size' }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+      >
+        {imageUrl
+          ? <img
+              src={imageUrl}
+              alt={textoAlt}
+              className="absolute inset-0 h-full w-full pointer-events-none"
+              style={{ objectFit: verCompleta ? 'contain' : 'cover', objectPosition: 'center top' }}
+            />
+          : <div className="absolute inset-0 flex items-center justify-center text-slate-500 text-xs pointer-events-none">Sin imagen</div>
+        }
+        {textBoton && !verCompleta && (
+          <div
+            className="absolute pointer-events-none"
+            style={{ left: `${x}%`, top: `${y}%`, transform: `translate(-${x}%, -${y}%)` }}
+          >
+            <span style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: `${(fs / REF_W * 100).toFixed(4)}cqw`,
+              padding: `${(py / REF_W * 100).toFixed(4)}cqw ${(px / REF_W * 100).toFixed(4)}cqw`,
+              backgroundColor: isHex(colorFondo) ? colorFondo : '#FF2D00',
+              color: isHex(colorTexto) ? colorTexto : '#FFFFFF',
+              borderRadius: 8,
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
+            }}>
+              {textBoton}
+            </span>
+          </div>
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={() => setVerCompleta(v => !v)}
+        className="text-xs text-slate-400 hover:text-slate-700 underline"
+      >
+        {verCompleta ? 'Volver a vista recortada' : 'Ver imagen completa'}
+      </button>
     </div>
   )
 }
@@ -456,6 +480,7 @@ function BannerForm({ initial, onSave, onCancel, saving }) {
                 onReset={() => setF(p => ({ ...p, boton_x_desktop: 8, boton_y_desktop: 85 }))}
               />
               <p className="text-xs text-slate-400 text-right">x={f.boton_x_desktop}% y={f.boton_y_desktop}%</p>
+              <p className="text-xs text-slate-300 italic">En pantallas más altas la tienda recorta un poco más los lados.</p>
             </div>
           )}
 
