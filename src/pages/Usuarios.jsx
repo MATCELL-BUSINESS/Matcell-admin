@@ -69,7 +69,7 @@ export default function Usuarios() {
     const ahora = new Date()
     return perfiles.map((perfil) => {
       const pedidosUsuario = pedidos.filter((p) => p.usuario_id === perfil.id)
-      const pedidosValidos = pedidosUsuario.filter((p) => p.estado_pedido !== 'cancelado')
+      const pedidosValidos = pedidosUsuario.filter((p) => !['cancelado', 'devuelto'].includes(p.estado_pedido))
       const totalGastado = pedidosValidos.reduce((s, p) => s + (p.total || 0), 0)
       const ultimaCompra = pedidosUsuario.reduce((max, p) => {
         const f = new Date(p.creado_en)

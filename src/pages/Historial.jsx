@@ -9,6 +9,9 @@ const MOTIVOS = [
   'Producto dañado',
   'Ajuste de conteo',
   'Otro',
+  'pedido contra entrega',
+  'cancelación de pedido',
+  'devolución de transportadora',
 ]
 
 const ORIGENES = {
@@ -108,7 +111,7 @@ export default function Historial() {
         >
           <option value="">Todos los motivos</option>
           {MOTIVOS.map((m) => <option key={m} value={m}>{m}</option>)}
-          <option value="venta_web">Venta web</option>
+          <option value="Venta web">Venta web</option>
         </select>
         <input
           type="date"

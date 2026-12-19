@@ -45,7 +45,8 @@ function useBadges() {
       supabase
         .from('pedidos')
         .select('id', { count: 'exact', head: true })
-        .eq('estado_pago', 'aprobado')
+        .in('estado_pago', ['aprobado', 'pendiente_contraentrega'])
+        .not('estado_pedido', 'in', '(cancelado,devuelto)')
         .gte('creado_en', hace24h),
       supabase
         .from('perfiles')

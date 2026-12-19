@@ -10,8 +10,41 @@ const ESTADOS_PEDIDO = [
   { value: 'en_camino', label: 'En camino', clase: 'bg-purple-50 text-purple-700' },
   { value: 'entregado', label: 'Entregado', clase: 'bg-green-50 text-green-700' },
   { value: 'cancelado', label: 'Cancelado', clase: 'bg-red-50 text-red-700' },
-  { value: 'pendiente_contraentrega', label: 'Pendiente — Contraentrega', clase: 'bg-orange-50 text-orange-700' },
+  { value: 'devuelto', label: 'Rechazado / devuelto', clase: 'bg-rose-100 text-rose-800' },
 ]
+
+const ACCIONES = {
+  cancelar: { titulo: 'Cancelar pedido', confirmar: 'Sí, cancelar pedido' },
+  rechazar: { titulo: 'Marcar como rechazado', confirmar: 'Sí, marcar rechazado' },
+  recibido: { titulo: 'Paquete recibido de vuelta', confirmar: 'Sí, reingresar al stock' },
+}
+
+const puedeCancelar = (p) =>
+  ['confirmado', 'preparando'].includes(p.estado_pedido) && !p.numero_guia && !p.heka_guide_number
+const puedeRechazar = (p) => ['enviado', 'en_camino'].includes(p.estado_pedido)
+const puedeRecibir = (p) => p.estado_pedido === 'devuelto' && !p.stock_devuelto_en
+const debeReembolsar = (p) => p.estado_pedido === 'cancelado' && ['aprobado', 'pagado'].includes(p.estado_pago)
+
+function textoUnidades(n) {
+  return `${n} ${n === 1 ? 'unidad' : 'unidades'}`
+}
+
+function Alertas({ pedido }) {
+  return (
+    <>
+      {pedido.aviso_pendiente && (
+        <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white" title="El aviso de WhatsApp no salió: revisa el pedido">
+          Aviso pendiente
+        </span>
+      )}
+      {debeReembolsar(pedido) && (
+        <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+          Pagado pero cancelado: reembolsar
+        </span>
+      )}
+    </>
+  )
+}
 
 const METODOS_ENVIO = {
   nacional: 'Envío nacional (Coordinadora)',
@@ -100,6 +133,10 @@ export default function Pedidos() {
   const [guardandoGuiaCoord, setGuardandoGuiaCoord] = useState(false)
   const [editandoGuiaCoord, setEditandoGuiaCoord] = useState(false)
 
+  // Cancelar / rechazar / recibir de vuelta
+  const [accion, setAccion] = useState(null)
+  const [rechazos, setRechazos] = useState(0)
+
   useEffect(() => {
     loadPedidos()
   }, [])
@@ -131,6 +168,8 @@ export default function Pedidos() {
     setItems([])
     setErrorItems('')
     setCargandoItems(true)
+    setRechazos(0)
+    supabase.rpc('rechazos_cliente', { p_pedido_id: pedido.id }).then(({ data }) => setRechazos(data ?? 0))
     try {
       const { data, error: itemsError } = await supabase
         .from('pedido_items')
@@ -247,6 +286,34 @@ export default function Pedidos() {
       setErrorGuia(err.message)
     } finally {
       setCargandoGuia(false)
+    }
+  }
+
+  async function pedirAccion(tipo) {
+    const pedido = detalle.pedido
+    setAccion({ tipo, pedido, cargando: true, resultado: null, error: '' })
+    const { data, error: rpcError } = await supabase.rpc('gestionar_devolucion', {
+      p_pedido_id: pedido.id, p_accion: tipo, p_simular: true,
+    })
+    setAccion((a) => a && { ...a, cargando: false, resultado: data, error: rpcError?.message ?? '' })
+  }
+
+  async function confirmarAccion() {
+    const { tipo, pedido } = accion
+    setAccion((a) => ({ ...a, cargando: true, error: '' }))
+    try {
+      const { error: rpcError } = await supabase.rpc('gestionar_devolucion', {
+        p_pedido_id: pedido.id, p_accion: tipo, p_simular: false,
+      })
+      if (rpcError) throw rpcError
+      const { data: actualizado, error: leerError } = await supabase
+        .from('pedidos').select('*').eq('id', pedido.id).single()
+      if (leerError) throw leerError
+      setPedidos((prev) => prev.map((p) => (p.id === actualizado.id ? actualizado : p)))
+      setDetalle((d) => (d.pedido?.id === actualizado.id ? { ...d, pedido: actualizado } : d))
+      setAccion(null)
+    } catch (err) {
+      setAccion((a) => ({ ...a, cargando: false, error: err.message }))
     }
   }
 
@@ -393,6 +460,7 @@ export default function Pedidos() {
                             HEKA
                           </span>
                         )}
+                        <Alertas pedido={pedido} />
                       </div>
                     </td>
                     <td className="px-4 py-3">
@@ -442,8 +510,15 @@ export default function Pedidos() {
               >
                 Pago: {detalle.pedido.estado_pago}
               </span>
+              <Alertas pedido={detalle.pedido} />
               <span className="text-xs text-slate-500">{formatFecha(detalle.pedido.creado_en)}</span>
             </div>
+
+            {rechazos > 0 && (
+              <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                Este cliente tiene {rechazos} {rechazos === 1 ? 'pedido contra entrega rechazado' : 'pedidos contra entrega rechazados'} (por teléfono o correo).
+              </p>
+            )}
 
             <div>
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -557,7 +632,7 @@ export default function Pedidos() {
                 </div>
               </div>
 
-              {detalle.pedido.metodo_envio !== 'recogida_local' && (() => {
+              {detalle.pedido.metodo_envio !== 'recogida_local' && !['cancelado', 'devuelto'].includes(detalle.pedido.estado_pedido) && (() => {
                 const esCoord = detalle.pedido.proveedor_cotizacion === 'coordinadora'
                 const tieneGuia = !!detalle.pedido.numero_guia
                 const tieneGuiaHeka = !!detalle.pedido.heka_guide_number
@@ -708,10 +783,84 @@ export default function Pedidos() {
                   </button>
                 )
               })()}
+
+              {(puedeCancelar(detalle.pedido) || puedeRechazar(detalle.pedido) || puedeRecibir(detalle.pedido)) && (
+                <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+                  {puedeCancelar(detalle.pedido) && (
+                    <button type="button" onClick={() => pedirAccion('cancelar')}
+                      className="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50">
+                      Cancelar pedido
+                    </button>
+                  )}
+                  {puedeRechazar(detalle.pedido) && (
+                    <button type="button" onClick={() => pedirAccion('rechazar')}
+                      className="rounded-lg border border-rose-200 px-4 py-2 text-sm font-medium text-rose-800 hover:bg-rose-50">
+                      Marcar rechazado / devuelto
+                    </button>
+                  )}
+                  {puedeRecibir(detalle.pedido) && (
+                    <button type="button" onClick={() => pedirAccion('recibido')}
+                      className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
+                      Paquete recibido de vuelta
+                    </button>
+                  )}
+                </div>
+              )}
+              {detalle.pedido.stock_devuelto_en && (
+                <p className="text-xs text-slate-500">Stock procesado el {formatFecha(detalle.pedido.stock_devuelto_en)}.</p>
+              )}
             </div>
           </div>
         )}
       </Modal>
+
+      {accion && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+            <h2 className="text-base font-semibold text-slate-900">
+              {ACCIONES[accion.tipo].titulo} — {accion.pedido.numero_pedido}
+            </h2>
+            {accion.cargando && <p className="text-sm text-slate-500">Procesando…</p>}
+            {accion.error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{accion.error}</p>}
+            {accion.resultado && !accion.cargando && (
+              <div className="space-y-2 text-sm text-slate-700">
+                {accion.resultado.ya_hecho ? (
+                  <p>Esta acción ya se había hecho. No se devuelve nada.</p>
+                ) : accion.tipo === 'rechazar' ? (
+                  <p>¿Seguro? El stock <strong>no</strong> se devuelve todavía (0 unidades). Se devuelve cuando marques “Paquete recibido de vuelta”.</p>
+                ) : (
+                  <p>¿Seguro? Esto devuelve <strong>{textoUnidades(accion.resultado.unidades)}</strong> al stock.</p>
+                )}
+                {accion.resultado.omitidas > 0 && (
+                  <p className="text-amber-700">
+                    {textoUnidades(accion.resultado.omitidas)} no se pueden reingresar porque la variante ya no existe.
+                  </p>
+                )}
+                {accion.tipo === 'cancelar' && accion.pedido.metodo_pago !== 'contraentrega' && accion.pedido.estado_pago === 'pendiente' && (
+                  <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">
+                    Este pedido de Wompi no está pagado. Hasta actualizar el webhook, si el pago se aprueba después se descontará stock que no podrás reingresar desde aquí.
+                  </p>
+                )}
+                {accion.tipo === 'cancelar' && ['aprobado', 'pagado'].includes(accion.pedido.estado_pago) && (
+                  <p className="rounded-lg bg-red-50 px-3 py-2 text-red-700">Está pagado: tendrás que reembolsarlo a mano.</p>
+                )}
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setAccion(null)} disabled={accion.cargando}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50">
+                Volver
+              </button>
+              {accion.resultado && !accion.resultado.ya_hecho && (
+                <button type="button" onClick={confirmarAccion} disabled={accion.cargando}
+                  className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50">
+                  {ACCIONES[accion.tipo].confirmar}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal generar guía Heka */}
       {modalGuia.open && (

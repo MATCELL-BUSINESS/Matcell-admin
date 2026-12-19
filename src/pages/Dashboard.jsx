@@ -24,6 +24,7 @@ const COLORES_ESTADO = {
   en_camino: '#a855f7',
   entregado: '#22c55e',
   cancelado: '#ef4444',
+  devuelto: '#be123c',
 }
 
 const LABELS_ESTADO = {
@@ -33,6 +34,7 @@ const LABELS_ESTADO = {
   en_camino: 'En camino',
   entregado: 'Entregado',
   cancelado: 'Cancelado',
+  devuelto: 'Rechazado / devuelto',
 }
 
 const COLORES_CATEGORIA = ['#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ec4899', '#06b6d4']
@@ -138,7 +140,7 @@ export default function Dashboard() {
     }
   }
 
-  const pedidosNoCancelados = useMemo(() => pedidos.filter((p) => p.estado_pedido !== 'cancelado'), [pedidos])
+  const pedidosNoCancelados = useMemo(() => pedidos.filter((p) => !['cancelado', 'devuelto'].includes(p.estado_pedido)), [pedidos])
 
   // ---- Tarjetas de totales con cambio % vs. mes anterior ----
 
@@ -155,10 +157,10 @@ export default function Dashboard() {
     const pedidosMesAnterior = pedidos.filter((p) => enMes(p.creado_en, inicioAnterior, inicioActual))
 
     const ingresosMesActual = pedidosMesActual
-      .filter((p) => p.estado_pedido !== 'cancelado')
+      .filter((p) => !['cancelado', 'devuelto'].includes(p.estado_pedido))
       .reduce((s, p) => s + (p.total || 0), 0)
     const ingresosMesAnterior = pedidosMesAnterior
-      .filter((p) => p.estado_pedido !== 'cancelado')
+      .filter((p) => !['cancelado', 'devuelto'].includes(p.estado_pedido))
       .reduce((s, p) => s + (p.total || 0), 0)
 
     const productosActivosActual = productos.filter((p) => p.activo).length
